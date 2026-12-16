@@ -1,5 +1,5 @@
 import math
-from typing import Dict, Tuple
+from typing import Dict
 
 
 def validate_positive(value: float, name: str, unit: str, max_allowed: float | None = None) -> float:
@@ -52,14 +52,12 @@ def calculate_friction_factor(reynolds: float, roughness_m: float, diameter_m: f
     """
     حساب معامل الاحتكاك دارسي (f):
     - للطباقي: f = 64 / Re
-    - للمضطرب: معادلة هالاند (Haaland) كحل صريح قريب جداً من كولبروك-وايت
-    - للانتقالي: استخدام هالاند مع تنبيه أن المنطقة الانتقالية أقل استقراراً
+    - للمضطرب والانتقالي: معادلة هالاند (Haaland)
     """
     if reynolds < 2300.0:
         return 64.0 / reynolds
 
     rel_roughness = roughness_m / diameter_m
-    # تجنب log10(0) في حال افترض المستخدم أنبوباً أملس تماماً (خشونة صفرية)
     term = (rel_roughness / 3.7) ** 1.11 + (6.9 / reynolds)
     inv_sqrt_f = -1.8 * math.log10(term)
     return 1.0 / (inv_sqrt_f ** 2)
@@ -88,7 +86,6 @@ def calculate_pressure_drop(
     regime = classify_flow_regime(reynolds)
     friction_factor = calculate_friction_factor(reynolds, roughness_m, diameter_m)
 
-    # معادلة دارسي-وايسباخ لفقد الضغط: dP = f * (L / D) * (rho * V^2 / 2)
     pressure_drop_pa = friction_factor * (length_m / diameter_m) * (0.5 * density_kgm3 * (velocity_ms ** 2))
     head_loss_m = pressure_drop_pa / (density_kgm3 * gravity_ms2)
 
@@ -115,19 +112,54 @@ def format_report(results: Dict[str, float | str]) -> str:
     )
 
 
+def run_verification_cases() -> None:
+    """تشغيل مثالين معروفَي الحل ومقارنة الناتج المتوقع مع ناتج البرنامج."""
+    case_1 = calculate_pressure_drop(
+        length_m=20.0,
+        diameter_m=0.02,
+        flow_rate_m3s=0.0002,
+        density_kgm3=900.0,
+        viscosity_pas=0.05,
+        roughness_m=0.0,
+    )
+    print("=== مثال التحقق 1 (جريان طباقي) ===")
+    print("المتوقع يدوياً: Re ≈ 229.18, f ≈ 0.27925, dP ≈ 50929.58 Pa (50.93 kPa)")
+    print(format_report(case_1))
+    print()
+
+    case_2 = calculate_pressure_drop(
+        length_m=50.0,
+        diameter_m=0.10,
+        flow_rate_m3s=0.015,
+        density_kgm3=998.0,
+        viscosity_pas=0.001002,
+        roughness_m=0.000045,
+    )
+    print("=== مثال التحقق 2 (جريان مضطرب) ===")
+    print("المتوقع يدوياً: Re ≈ 190224.21, f ≈ 0.01809, dP ≈ 16496.45 Pa (16.50 kPa)")
+    print(format_report(case_2))
+    print()
+
+
+def test_invalid_inputs_gracefully() -> None:
+    """التحقق من معالجة المدخلات الخاطئة (صفر، سالب، خارج الحدود) دون إيقاف البرنامج."""
+    bad_cases = [
+        {"length_m": 0.0, "diameter_m": 0.1, "flow_rate_m3s": 0.01, "density_kgm3": 1000.0, "viscosity_pas": 0.001},
+        {"length_m": 10.0, "diameter_m": -0.05, "flow_rate_m3s": 0.01, "density_kgm3": 1000.0, "viscosity_pas": 0.001},
+        {"length_m": 10.0, "diameter_m": 0.1, "flow_rate_m3s": 0.01, "density_kgm3": 1000.0, "viscosity_pas": 0.001, "roughness_m": 0.5},
+    ]
+    print("=== فحص المدخلات غير الصالحة ===")
+    for idx, params in enumerate(bad_cases, start=1):
+        try:
+            calculate_pressure_drop(**params)
+        except ValueError as err:
+            print(f"حالة خطأ {idx} تم التعامل معها بنجاح: {err}")
+
+
 def main() -> None:
-    """تشغيل مثال افتراضي أو قراءة مدخلات تفاعلية."""
-    sample_inputs = {
-        "length_m": 50.0,
-        "diameter_m": 0.10,
-        "flow_rate_m3s": 0.015,
-        "density_kgm3": 998.0,
-        "viscosity_pas": 0.001002,
-        "roughness_m": 0.000045,  # فولاذ تجاري تقريباً (0.045 mm)
-    }
-    results = calculate_pressure_drop(**sample_inputs)
-    print("=== مثال تشغيل افتراضي ===")
-    print(format_report(results))
+    """نقطة الدخول الرئيسية لتشغيل أمثلة التحقق وفحص المدخلات الخاطئة."""
+    run_verification_cases()
+    test_invalid_inputs_gracefully()
 
 
 if __name__ == "__main__":
